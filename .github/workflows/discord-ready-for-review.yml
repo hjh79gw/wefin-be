@@ -12,10 +12,11 @@ jobs:
       - name: Send Discord notification
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          PR_NUM: ${{ github.event.pull_request.number }}
+          TITLE: ${{ github.event.pull_request.title }}
+          URL: ${{ github.event.pull_request.html_url }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
-          MSG="🚨 **PR 리뷰 요청!**\n\n**#${{ github.event.pull_request.number }} ${{ github.event.pull_request.title }}**\n${{ github.event.pull_request.html_url }}\n작성자: ${{ github.event.pull_request.user.login }}"
-
-          curl -sS -X POST \
-            -H "Content-Type: application/json" \
-            -d "{\"content\":\"$MSG\"}" \
-            "$DISCORD_WEBHOOK_URL"
+          MSG=$(printf '**PR 리뷰 요청**\n\n**#%s %s**\n%s\n작성자: %s' "$PR_NUM" "$TITLE" "$URL" "$AUTHOR")
+          jq -n --arg c "$MSG" '{content: $c}' \
+            | curl -sS -X POST -H "Content-Type: application/json" -d @- "$DISCORD_WEBHOOK_URL"

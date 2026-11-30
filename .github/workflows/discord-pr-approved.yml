@@ -1,4 +1,8 @@
-name: Discord Notify - PR Approved x2
+name: Discord Notify - PR Approved
+
+# 승인 수가 REQUIRED_APPROVALS(조직·저장소 변수, 기본 1)에 정확히 도달했을 때 한 번만 알림
+# 승인 없이도 머지는 가능하다 (브랜치 규칙 승인 0). 이 알림은 "리뷰어가 확인함"을 알리는 용도
+# 작성자 멘션: 저장소 변수 DISCORD_IDS = {"깃허브아이디":"디스코드숫자ID", ...}
 
 on:
   pull_request_review:
@@ -8,45 +12,30 @@ jobs:
   notify:
     if: github.event.review.state == 'approved'
     runs-on: ubuntu-latest
-
     steps:
       - name: Check approval count and notify
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          DISCORD_IDS: ${{ vars.DISCORD_IDS }}
+          REQUIRED: ${{ vars.REQUIRED_APPROVALS || '1' }}
           PR_NUM: ${{ github.event.pull_request.number }}
           TITLE: ${{ github.event.pull_request.title }}
           URL: ${{ github.event.pull_request.html_url }}
           REPO: ${{ github.repository }}
           AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
-          # 현재 PR의 approved 리뷰 수 카운트
-          APPROVAL_COUNT=$(curl -sS \
-            -H "Accept: application/vnd.github+json" \
-            -H "Authorization: Bearer $GH_TOKEN" \
-            "https://api.github.com/repos/$REPO/pulls/$PR_NUM/reviews" \
-            | jq '[.[] | select(.state == "APPROVED")] | length')
+          # 같은 사람이 여러 번 승인해도 한 명으로 센다 (각 리뷰어의 마지막 상태 기준)
+          APPROVAL_COUNT=$(gh api "repos/$REPO/pulls/$PR_NUM/reviews" --paginate \
+            | jq -s 'add | group_by(.user.login) | map(last) | map(select(.state == "APPROVED")) | length')
+          echo "Current approvals: $APPROVAL_COUNT / $REQUIRED"
 
-          echo "Current approvals: $APPROVAL_COUNT"
+          if [ "$APPROVAL_COUNT" -eq "$REQUIRED" ]; then
+            IDS_JSON="${DISCORD_IDS:-}"; [ -n "$IDS_JSON" ] || IDS_JSON='{}'
+            DISCORD_ID=$(echo "$IDS_JSON" | jq -r --arg a "$AUTHOR" '.[$a] // empty' 2>/dev/null || true)
+            if [ -n "$DISCORD_ID" ]; then MENTION="<@$DISCORD_ID>"; else MENTION="@$AUTHOR"; fi
 
-          # 정확히 2개가 됐을 때만 알림 (중복 방지)
-          if [ "$APPROVAL_COUNT" -eq 2 ]; then
-
-            # GitHub 유저네임 → Discord ID 매핑
-            case "$AUTHOR" in
-              "kkhhmm3103")    DISCORD_MENTION="<@1355211300501717145>" ;;
-              "minseokim0113") DISCORD_MENTION="<@759420067980509225>" ;;
-              "cl-o-lc")       DISCORD_MENTION="<@1348158110488858628>" ;;
-              "ochanhyeok")    DISCORD_MENTION="<@396531387764834304>" ;;
-              "gaeunnlee")     DISCORD_MENTION="<@1061932517441163337>" ;;
-              "hjh79gw")       DISCORD_MENTION="<@947477999085813810>" ;;
-              *)               DISCORD_MENTION="@$AUTHOR" ;;
-            esac
-
-            MSG="✅ **PR 승인 2개 완료!** $DISCORD_MENTION\n\n**#$PR_NUM $TITLE**\n$URL\n\n👉 머지 가능 상태입니다."
-
-            curl -sS -X POST \
-              -H "Content-Type: application/json" \
-              -d "{\"content\":\"$MSG\"}" \
-              "$DISCORD_WEBHOOK_URL"
+            MSG=$(printf '**PR 승인 %s개 완료** %s\n\n**#%s %s**\n%s\n\n머지 가능 상태입니다.' "$REQUIRED" "$MENTION" "$PR_NUM" "$TITLE" "$URL")
+            jq -n --arg c "$MSG" '{content: $c, allowed_mentions: {parse: ["users"]}}' \
+              | curl -sS -X POST -H "Content-Type: application/json" -d @- "$DISCORD_WEBHOOK_URL"
           fi
