@@ -39,6 +39,11 @@ out/
 ### Claude ###
 .claude/
 *.md
+# GitHub 이슈·PR 양식은 커밋한다
+!.github/**/*.md
+
+### oh-my-claudecode (작업 도구 상태 파일, 어느 폴더에 생겨도 무시) ###
+.omc/
 
 ### .env ###
 .env
