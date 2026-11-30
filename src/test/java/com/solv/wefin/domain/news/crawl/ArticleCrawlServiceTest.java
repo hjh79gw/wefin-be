@@ -1,6 +1,8 @@
 package com.solv.wefin.domain.news.crawl;
 
 import com.solv.wefin.domain.news.config.NewsBatchProperties;
+import com.solv.wefin.domain.news.config.NewsCrawlPacingProperties;
+import com.solv.wefin.domain.news.ingestion.crawler.CrawlPacer;
 import com.solv.wefin.domain.news.ingestion.service.ArticleCrawlPersistenceService;
 import com.solv.wefin.domain.news.ingestion.service.ArticleCrawlService;
 import com.solv.wefin.domain.news.ingestion.crawler.ArticleContentExtractor;
@@ -17,8 +19,10 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestTemplate;
 
 import java.util.ArrayList;
@@ -75,8 +79,92 @@ class ArticleCrawlServiceTest {
                 persistenceService,
                 List.of(extractor),
                 newsRestTemplate,
-                new NewsBatchProperties(500, 500, 500, 500, 50, 500, 50)
+                new NewsBatchProperties(500, 500, 500, 500, 50, 500, 50),
+                new NewsCrawlPacingProperties(0, 0, 0, List.of()),
+                CrawlPacer.SYSTEM_TIME
         );
+    }
+
+    @Test
+    void 간격_설정이_켜져_있으면_403을_받은_사이트의_남은_기사는_요청하지_않는다() {
+        // given — example.com 3건, example.org 1건. example.com 첫 요청이 403
+        articleCrawlService = serviceWithPacing(new NewsCrawlPacingProperties(1, 1, 0, List.of()));
+        List<NewsArticle> articles = new ArrayList<>(createPendingArticles(3));
+        articles.add(createPendingArticle(4L, "https://example.org/news/9"));
+        stubFindCrawlTargets(articles);
+        when(newsRestTemplate.exchange(
+                eq("https://example.com/news/0"), eq(HttpMethod.GET), any(HttpEntity.class), eq(String.class)))
+                .thenThrow(HttpClientErrorException.create(HttpStatus.FORBIDDEN, "Forbidden", null, null, null));
+        stubHtmlResponse("https://example.org/news/9", String.format(SAMPLE_HTML_WITH_THUMBNAIL, 9, "본문"));
+        when(extractor.supports(anyString())).thenReturn(true);
+        when(extractor.extract(any(Document.class))).thenReturn("본문");
+
+        // when
+        articleCrawlService.crawlPendingArticles();
+
+        // then — example.com은 1번만 요청, 다른 사이트는 정상 처리
+        verify(newsRestTemplate, times(1)).exchange(
+                startsWith("https://example.com/"), eq(HttpMethod.GET), any(HttpEntity.class), eq(String.class));
+        verify(persistenceService).saveCrawlFailure(eq(1L), contains("403"));
+        verify(persistenceService).saveCrawlSuccess(eq(4L), eq("본문"), anyString());
+    }
+
+    @Test
+    void 표준에_없는_4xx_응답을_받아도_실패로_저장하고_다음_기사를_계속_처리한다() {
+        // given — HttpStatus enum에 없는 499. 예전에는 HttpStatus.resolve가 null을 돌려 NPE가 났다
+        List<NewsArticle> articles = createPendingArticles(2);
+        stubFindCrawlTargets(articles);
+        when(newsRestTemplate.exchange(
+                eq("https://example.com/news/0"), eq(HttpMethod.GET), any(HttpEntity.class), eq(String.class)))
+                .thenThrow(HttpClientErrorException.create(
+                        org.springframework.http.HttpStatusCode.valueOf(499), "Client Closed Request", null, null, null));
+        stubHtmlResponse("https://example.com/news/1", String.format(SAMPLE_HTML_WITH_THUMBNAIL, 1, "본문"));
+        when(extractor.supports(anyString())).thenReturn(true);
+        when(extractor.extract(any(Document.class))).thenReturn("본문");
+
+        // when
+        articleCrawlService.crawlPendingArticles();
+
+        // then
+        verify(persistenceService).saveCrawlFailure(eq(1L), contains("499"));
+        verify(persistenceService).saveCrawlSuccess(eq(2L), eq("본문"), anyString());
+    }
+
+    @Test
+    void 제외_사이트_저장이_실패해도_다른_기사_크롤링은_계속한다() {
+        // given
+        articleCrawlService = serviceWithPacing(new NewsCrawlPacingProperties(0, 0, 0, List.of("example.net")));
+        List<NewsArticle> articles = new ArrayList<>(List.of(createPendingArticle(10L, "https://www.example.net/a")));
+        articles.add(createPendingArticles(1).get(0));
+        stubFindCrawlTargets(articles);
+        doThrow(new IllegalStateException("DB 오류")).when(persistenceService).saveCrawlSkipped(10L);
+        stubHtmlResponse("https://example.com/news/0", String.format(SAMPLE_HTML_WITH_THUMBNAIL, 0, "본문"));
+        when(extractor.supports(anyString())).thenReturn(true);
+        when(extractor.extract(any(Document.class))).thenReturn("본문");
+
+        // when
+        articleCrawlService.crawlPendingArticles();
+
+        // then
+        verify(persistenceService).saveCrawlSuccess(eq(1L), eq("본문"), anyString());
+    }
+
+    @Test
+    void 제외_목록의_사이트_기사는_요청하지_않고_SKIPPED로_저장한다() {
+        // given — 하위 도메인까지 제외되는지 확인
+        articleCrawlService = serviceWithPacing(new NewsCrawlPacingProperties(0, 0, 0, List.of("EXAMPLE.net")));
+        List<NewsArticle> articles = List.of(
+                createPendingArticle(1L, "https://www.example.net/a"),
+                createPendingArticle(2L, "https://magazine.example.net/b"));
+        stubFindCrawlTargets(articles);
+
+        // when
+        articleCrawlService.crawlPendingArticles();
+
+        // then
+        verify(persistenceService).saveCrawlSkipped(1L);
+        verify(persistenceService).saveCrawlSkipped(2L);
+        verifyNoInteractions(newsRestTemplate);
     }
 
     @Test
@@ -254,6 +342,32 @@ class ArticleCrawlServiceTest {
         when(newsRestTemplate.exchange(
                 eq(url), eq(HttpMethod.GET), any(HttpEntity.class), eq(String.class)))
                 .thenReturn(ResponseEntity.ok(html));
+    }
+
+    private ArticleCrawlService serviceWithPacing(NewsCrawlPacingProperties pacing) {
+        return new ArticleCrawlService(
+                newsArticleRepository,
+                persistenceService,
+                List.of(extractor),
+                newsRestTemplate,
+                new NewsBatchProperties(500, 500, 500, 500, 50, 500, 50),
+                pacing,
+                CrawlPacer.SYSTEM_TIME
+        );
+    }
+
+    private NewsArticle createPendingArticle(long id, String url) {
+        NewsArticle article = NewsArticle.builder()
+                .rawNewsArticleId(id)
+                .publisherName(CrawlPacer.hostOf(url))
+                .title("테스트 기사 " + id)
+                .content("요약 " + id)
+                .originalUrl(url)
+                .dedupKey("url:hash" + id)
+                .build();
+        ReflectionTestUtils.setField(article, "id", id);
+        ReflectionTestUtils.setField(article, "crawlStatus", CrawlStatus.PENDING);
+        return article;
     }
 
     private List<NewsArticle> createPendingArticles(int count) {

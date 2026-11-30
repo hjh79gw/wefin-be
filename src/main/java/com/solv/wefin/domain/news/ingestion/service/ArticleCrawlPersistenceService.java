@@ -42,4 +42,16 @@ public class ArticleCrawlPersistenceService {
                 .orElseThrow(() -> new IllegalStateException("기사를 찾을 수 없습니다: " + articleId));
         article.markCrawlFailed(errorMessage);
     }
+
+    /**
+     * 크롤링 제외 대상으로 기록한다. 상태를 SKIPPED로 변경하며 이후 크롤링 대상으로 조회되지 않는다.
+     *
+     * @param articleId 대상 기사 ID
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void saveCrawlSkipped(Long articleId) {
+        NewsArticle article = newsArticleRepository.findById(articleId)
+                .orElseThrow(() -> new IllegalStateException("기사를 찾을 수 없습니다: " + articleId));
+        article.markCrawlSkipped();
+    }
 }
