@@ -1,5 +1,5 @@
 # 서버(backend VM)용. 로컬 개발은 docker-compose.yml을 쓴다.
-# 이미지는 GitHub Actions가 GHCR에 올린 것을 받아서 쓴다 (서버에서 빌드하지 않음).
+# 이미지는 GitHub Actions가 Docker Hub에 올린 것을 받아서 쓴다 (서버에서 빌드하지 않음).
 # DB 마이그레이션(Flyway)은 앱이 시작할 때 실행하므로 따로 실행할 것이 없다.
 #
 # 실행 (backend VM의 /opt/wefin/wefin-be 에서):
@@ -16,7 +16,7 @@
 
 services:
   backend:
-    image: ghcr.io/hjh79gw/wefin-be:${IMAGE_TAG:-dev}
+    image: docker.io/hjh79gw/wefin-be:${IMAGE_TAG:-dev}
     env_file: .env
     environment:
       SERVER_PORT: "8000"
