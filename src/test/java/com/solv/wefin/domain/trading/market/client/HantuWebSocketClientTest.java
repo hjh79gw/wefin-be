@@ -13,6 +13,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.client.WebSocketClient;
@@ -23,6 +24,7 @@ import static org.assertj.core.api.AssertionsForClassTypes.assertThatCode;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 @ExtendWith(MockitoExtension.class)
 class HantuWebSocketClientTest {
@@ -57,6 +59,24 @@ class HantuWebSocketClientTest {
                 candleGenerator,
                 limitOrderMatchingService
         );
+    }
+
+    @Test
+    void 연결_설정이_켜져_있으면_시작할_때_한투_WS에_연결한다() throws Exception {
+        ReflectionTestUtils.setField(client, "wsUrl", "ws://localhost:21000");
+
+        client.connect();
+
+        verify(hantuWsClient).execute(client, "ws://localhost:21000");
+    }
+
+    @Test
+    void 연결_설정이_꺼져_있으면_한투_WS에_연결하지_않는다() {
+        ReflectionTestUtils.setField(client, "enabled", false);
+
+        client.connect();
+
+        verifyNoInteractions(hantuWsClient);
     }
 
     @Test

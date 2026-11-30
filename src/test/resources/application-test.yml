@@ -78,3 +78,8 @@ clustering:
 summary:
   collect:
     cron: "-"
+
+# 통합 테스트에서 @Scheduled 배치(KIS 토큰 갱신 등)가 실제 외부 API를 호출하지 않게 끈다
+app:
+  scheduling:
+    enabled: false

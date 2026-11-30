@@ -42,6 +42,14 @@ public class HantuWebSocketClient extends TextWebSocketHandler {
     @Value("${hantu.ws.url}")
     private String wsUrl;
 
+    /**
+     * 시작할 때 한투 WS에 연결할지 정한다.
+     * 한투 실시간 시세는 앱키 하나에 연결 하나만 쓰는 것이 안전하므로, 서버를 여러 대 띄울 때는 한 대만 true로 둔다.
+     * 생성자로 직접 만들 때(테스트)도 기존 동작과 같도록 기본값은 true다.
+     */
+    @Value("${hantu.ws.enabled:true}")
+    private boolean enabled = true;
+
     private final WebSocketClient hantuWsClient;
     private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
     private final HantuWebSocketKeyManager hantuWebSocketKeyManager;
@@ -56,6 +64,10 @@ public class HantuWebSocketClient extends TextWebSocketHandler {
     // 한투 WS에 연결
     @EventListener(ApplicationReadyEvent.class)
     public void connect() {
+        if (!enabled) {
+            log.info("한투 웹소켓 연결 비활성화 (hantu.ws.enabled=false). 이 서버는 실시간 시세를 받지 않습니다.");
+            return;
+        }
         try {
             hantuWsClient.execute(this, wsUrl);
         } catch (Exception e) {

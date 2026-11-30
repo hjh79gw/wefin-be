@@ -12,6 +12,7 @@ import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 
@@ -38,12 +39,26 @@ public class StockCollectService {
     private final AtomicBoolean running = new AtomicBoolean(false);
 
     /**
+     * 배치를 맡은 서버인지 (app.scheduling.enabled). 서버를 여러 대 띄울 때 한 대만 true다.
+     * 생성자로 직접 만들 때(테스트)도 기존 동작과 같도록 기본값은 true다.
+     */
+    @Value("${app.scheduling.enabled:true}")
+    private boolean batchServer = true;
+
+    /**
      * 서버 시작 시 IN_PROGRESS 상태를 PENDING으로 복구한다.
      * 이전 수집 도중 서버가 죽으면 IN_PROGRESS가 영구 누락되기 때문.
+     *
+     * 배치를 맡지 않은 서버는 복구하지 않는다. 그 서버가 재시작할 때 배치 서버가 수집 중인 행을
+     * PENDING으로 되돌리면 같은 종목을 두 번 수집하거나 상태를 덮어쓰기 때문이다.
      */
     @EventListener(ApplicationReadyEvent.class)
     @Transactional
     public void recoverInProgressOnStartup() {
+        if (!batchServer) {
+            log.info("[IN_PROGRESS 복구] 배치 서버가 아니라 건너뜀 (app.scheduling.enabled=false)");
+            return;
+        }
         List<BatchProgress> stuckList = batchProgressRepository.findByStatus(BatchStatus.IN_PROGRESS);
         for (BatchProgress bp : stuckList) {
             bp.retry();
