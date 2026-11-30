@@ -75,8 +75,19 @@ public class KisTokenManager {
         }
     }
 
+    /**
+     * 6시간마다 토큰을 갱신한다. 단, 이미 한 번 발급받아 쓰고 있을 때만 갱신한다.
+     *
+     * 이 토큰은 게임 과거 주가 수집(StockCollectService)에서만 쓴다. 수집을 하지 않을 때도 서버가 켜질 때마다
+     * 발급하면, 같은 앱키를 쓰는 거래용 HantuTokenManager와 동시에 발급을 시도해 한투의 "1분당 1회" 제한
+     * (EGW00133)에 걸린다. 그래서 처음 발급은 실제로 쓸 때(getAccessToken) 하고, 이 메서드는 갱신만 맡는다.
+     */
     @Scheduled(fixedRate = 1000 * 60 * 60 * 6)
     public synchronized void refreshToken() {
+        if (accessToken == null) {
+            log.debug("KIS 토큰을 아직 쓰지 않아 정기 갱신을 건너뜀");
+            return;
+        }
         try {
             fetchToken();
         } catch (Exception e) {

@@ -1,0 +1,22 @@
+# 비밀값
+.env
+.env.*
+!.env.example
+
+# 빌드 결과와 캐시 (이미지 안에서 다시 빌드한다)
+build
+.gradle
+out
+
+# 그 밖에 이미지에 필요 없는 것
+.git
+.github
+.idea
+*.iml
+docs
+nginx
+docker-compose*.yml
+
+# 작업 도구 상태 파일 (이미지에 넣지 않는다)
+**/.omc
+**/.claude

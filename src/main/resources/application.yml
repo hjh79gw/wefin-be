@@ -93,6 +93,12 @@ batch:
     summary-size: ${NEWS_SUMMARY_BATCH_SIZE:50}
     rejudge-max-limit: ${NEWS_REJUDGE_MAX_LIMIT:500}
     rejudge-batch-size: ${NEWS_REJUDGE_BATCH_SIZE:50}
+    # 크롤링 요청 간격. 기본값 0은 기존 동작(대기 없음)과 같다
+    crawl-pacing:
+      request-delay-ms: ${NEWS_CRAWL_REQUEST_DELAY_MS:0}
+      host-delay-ms: ${NEWS_CRAWL_HOST_DELAY_MS:0}
+      max-duration-minutes: ${NEWS_CRAWL_MAX_DURATION_MIN:0}
+      skip-hosts: ${NEWS_CRAWL_SKIP_HOSTS:}
 
 websocket:
   allowed-origins:
@@ -114,8 +120,18 @@ hantu:
 
   ws:
     url: ws://ops.koreainvestment.com:21000
+    # 시작할 때 한투 WS에 연결할지. 서버가 여러 대면 한 대만 true. 기본값 true는 기존 동작과 같다
+    enabled: ${HANTU_WS_ENABLED:true}
 
 dart:
   api:
     base-url: ${DART_BASE_URL:https://opendart.fss.or.kr}
     key: ${DART_API_KEY:}
+
+# 이 서버에서 @Scheduled 배치를 실행할지 정한다.
+# 서버를 여러 대 띄울 때 배치가 중복 실행되지 않도록 한 대만 true로 둔다. 기본값 true는 기존 동작과 같다
+app:
+  scheduling:
+    enabled: ${SCHEDULING_ENABLED:true}
+    # 배치 전용 스레드 수. 여러 배치가 같은 시각에 돌아도 서로 기다리지 않게 한다
+    pool-size: ${SCHEDULING_POOL_SIZE:4}

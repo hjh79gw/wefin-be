@@ -1,0 +1,33 @@
+# 서버(backend VM)용. 로컬 개발은 docker-compose.yml을 쓴다.
+# 이미지는 GitHub Actions가 Docker Hub에 올린 것을 받아서 쓴다 (서버에서 빌드하지 않음).
+# DB 마이그레이션(Flyway)은 앱이 시작할 때 실행하므로 따로 실행할 것이 없다.
+#
+# 실행 (backend VM의 /opt/wefin/wefin-be 에서):
+#   docker compose -f docker-compose.server.yml pull backend
+#   docker compose -f docker-compose.server.yml up -d backend
+#
+# network_mode: host 를 쓰는 이유: 도커가 포트를 열 때 VM 방화벽(firewalld)을 건너뛰지 않게 하려고.
+# 그래서 포트를 바꿔 연결(8000:8080)할 수 없어, 앱이 SERVER_PORT=8000으로 직접 받는다.
+# 8000번은 VM 방화벽에서 frontend(10.10.1.20)만 허용한다.
+#
+# backend-1과 backend-2의 차이는 .env에서만 정한다 (액티브-스탠바이):
+#   backend-1: SCHEDULING_ENABLED=true,  HANTU_WS_ENABLED=true   배치와 실시간 시세 담당
+#   backend-2: SCHEDULING_ENABLED=false, HANTU_WS_ENABLED=false  backend-1 장애 때만 요청을 받음
+
+services:
+  backend:
+    image: docker.io/hjh79gw/wefin-be:${IMAGE_TAG:-dev}
+    env_file: .env
+    environment:
+      SERVER_PORT: "8000"
+      # backend VM 메모리 3GB 기준: 힙 1.5GB + 메타스페이스·스레드 등 약 0.5GB, 나머지는 OS·도커
+      JAVA_TOOL_OPTIONS: "-Xms512m -Xmx1536m"
+    network_mode: host
+    restart: unless-stopped
+    # Spring은 종료할 때 처리 중인 요청을 최대 30초 기다린다(graceful shutdown). docker 기본 10초면 중간에 강제 종료되므로 늘린다
+    stop_grace_period: 40s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
