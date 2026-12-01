@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -61,6 +62,11 @@ public class HantuWebSocketClient extends TextWebSocketHandler {
     private final CandleGenerator candleGenerator;
     private final LimitOrderMatchingService limitOrderMatchingService;
 
+    /** 재연결 대기 시간(초). 연결에 실패할 때마다 두 배로 늘리고(최대 60초), 연결되면 처음 값으로 되돌린다 */
+    static final long INITIAL_RECONNECT_DELAY_SECONDS = 5;
+    static final long MAX_RECONNECT_DELAY_SECONDS = 60;
+    private volatile long reconnectDelaySeconds = INITIAL_RECONNECT_DELAY_SECONDS;
+
     // 한투 WS에 연결
     @EventListener(ApplicationReadyEvent.class)
     public void connect() {
@@ -68,19 +74,43 @@ public class HantuWebSocketClient extends TextWebSocketHandler {
             log.info("한투 웹소켓 연결 비활성화 (hantu.ws.enabled=false). 이 서버는 실시간 시세를 받지 않습니다.");
             return;
         }
-        try {
-            hantuWsClient.execute(this, wsUrl);
-        } catch (Exception e) {
-            log.error("한투 웹소켓 초기 연결 실패. 5초 후 재시도...", e);
-            scheduler.schedule(this::connect, 5, TimeUnit.SECONDS);
 
+        CompletableFuture<WebSocketSession> future;
+        try {
+            future = hantuWsClient.execute(this, wsUrl);
+        } catch (Exception e) {
+            onConnectFailure(e);
+            return;
         }
+
+        // execute()는 연결을 비동기로 시도한다. 핸드셰이크 실패는 예외로 던져지지 않고 future로만 전달되므로
+        // 여기서 잡지 않으면 재연결이 멈춘다 (afterConnectionClosed는 연결된 적이 있을 때만 불린다)
+        if (future != null) {
+            future.whenComplete((connected, error) -> {
+                if (error != null) {
+                    onConnectFailure(error);
+                }
+            });
+        }
+    }
+
+    private void onConnectFailure(Throwable error) {
+        long delay = reconnectDelaySeconds;
+        log.error("한투 웹소켓 연결 실패. {}초 후 재시도: {}", delay, error.getMessage());
+        reconnectDelaySeconds = Math.min(delay * 2, MAX_RECONNECT_DELAY_SECONDS);
+        scheduleReconnect(delay);
+    }
+
+    /** 재연결 예약. 테스트에서 실제로 기다리지 않도록 메서드로 분리 */
+    void scheduleReconnect(long delaySeconds) {
+        scheduler.schedule(this::connect, delaySeconds, TimeUnit.SECONDS);
     }
 
     // 연결 성공 시
     @Override
     public void afterConnectionEstablished(WebSocketSession session) {
         this.session = session;
+        this.reconnectDelaySeconds = INITIAL_RECONNECT_DELAY_SECONDS;
         log.info("한투 웹소켓 연결에 성공했습니다.");
 
         // sendSubscribe() 호출x (subscribedStocks.add() 중복 실행 방지)
@@ -96,8 +126,13 @@ public class HantuWebSocketClient extends TextWebSocketHandler {
     public void handleTextMessage(WebSocketSession session, TextMessage message) {
         String payload = message.getPayload();
 
-        // JSON 응답 (구독 확인) → 로그만
         if (payload.startsWith("{")) {
+            // 한투는 연결이 살아 있는지 주기적으로 PINGPONG을 보낸다. 받은 그대로 돌려보내지 않으면 한투가 연결을 끊는다
+            if (payload.contains("\"PINGPONG\"")) {
+                replyPingPong(session, payload);
+                return;
+            }
+            // 그 밖의 JSON 응답 (구독 확인) → 로그만
             log.info("한투 WS 응답: {}", payload);
             return;
         }
@@ -123,11 +158,20 @@ public class HantuWebSocketClient extends TextWebSocketHandler {
         }
     }
 
+    private void replyPingPong(WebSocketSession session, String payload) {
+        try {
+            session.sendMessage(new TextMessage(payload));
+            log.debug("한투 PINGPONG 응답");
+        } catch (Exception e) {
+            log.warn("한투 PINGPONG 응답 실패: {}", e.getMessage());
+        }
+    }
+
     // 연결 끊겼을 때 → 재연결
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
-        log.warn("한투 웹소켓 연결 끊김. 재연결 시도...");
-        scheduler.schedule(this::connect, 5, TimeUnit.SECONDS);
+        log.warn("한투 웹소켓 연결 끊김 ({}). {}초 후 재연결 시도...", status, reconnectDelaySeconds);
+        scheduleReconnect(reconnectDelaySeconds);
     }
 
     // 종목 구독 요청
