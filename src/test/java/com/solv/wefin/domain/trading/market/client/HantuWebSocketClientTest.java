@@ -19,12 +19,18 @@ import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.client.WebSocketClient;
 
 import java.math.BigDecimal;
+import java.util.concurrent.CompletableFuture;
 
 import static org.assertj.core.api.AssertionsForClassTypes.assertThatCode;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.when;
+import static org.assertj.core.api.Assertions.assertThat;
 
 @ExtendWith(MockitoExtension.class)
 class HantuWebSocketClientTest {
@@ -64,6 +70,8 @@ class HantuWebSocketClientTest {
     @Test
     void 연결_설정이_켜져_있으면_시작할_때_한투_WS에_연결한다() throws Exception {
         ReflectionTestUtils.setField(client, "wsUrl", "ws://localhost:21000");
+        when(hantuWsClient.execute(client, "ws://localhost:21000"))
+                .thenReturn(CompletableFuture.completedFuture(session));
 
         client.connect();
 
@@ -77,6 +85,57 @@ class HantuWebSocketClientTest {
         client.connect();
 
         verifyNoInteractions(hantuWsClient);
+    }
+
+    @Test
+    void 한투_PINGPONG을_받으면_같은_메시지를_그대로_돌려보낸다() throws Exception {
+        String ping = "{\"header\":{\"tr_id\":\"PINGPONG\",\"datetime\":\"20261201090000\"}}";
+
+        client.handleTextMessage(session, new TextMessage(ping));
+
+        verify(session).sendMessage(argThat(m -> ping.equals(m.getPayload())));
+        verifyNoInteractions(messagingTemplate);
+    }
+
+    @Test
+    void PINGPONG이_아닌_JSON_응답에는_답장하지_않는다() throws Exception {
+        String ack = "{\"header\":{\"tr_id\":\"H0STCNT0\",\"tr_key\":\"005930\"},\"body\":{\"msg1\":\"SUBSCRIBE SUCCESS\"}}";
+
+        client.handleTextMessage(session, new TextMessage(ack));
+
+        verify(session, never()).sendMessage(any());
+    }
+
+    @Test
+    void 비동기_연결이_실패하면_재연결을_예약하고_실패할수록_간격을_늘린다() {
+        HantuWebSocketClient spyClient = spy(client);
+        ReflectionTestUtils.setField(spyClient, "wsUrl", "ws://localhost:21000");
+        doNothing().when(spyClient).scheduleReconnect(org.mockito.ArgumentMatchers.anyLong());
+        when(hantuWsClient.execute(spyClient, "ws://localhost:21000"))
+                .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("handshake failed")));
+
+        spyClient.connect();
+        spyClient.connect();
+        spyClient.connect();
+        spyClient.connect();
+        spyClient.connect();
+
+        var order = inOrder(spyClient);
+        order.verify(spyClient).scheduleReconnect(5L);
+        order.verify(spyClient).scheduleReconnect(10L);
+        order.verify(spyClient).scheduleReconnect(20L);
+        order.verify(spyClient).scheduleReconnect(40L);
+        order.verify(spyClient).scheduleReconnect(60L);
+    }
+
+    @Test
+    void 연결에_성공하면_재연결_간격을_처음_값으로_되돌린다() {
+        ReflectionTestUtils.setField(client, "reconnectDelaySeconds", 40L);
+
+        client.afterConnectionEstablished(session);
+
+        assertThat((long) ReflectionTestUtils.getField(client, "reconnectDelaySeconds"))
+                .isEqualTo(HantuWebSocketClient.INITIAL_RECONNECT_DELAY_SECONDS);
     }
 
     @Test
