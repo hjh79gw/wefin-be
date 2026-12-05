@@ -67,7 +67,7 @@ domain/
 ## Architecture
 
 
-<img width="1872" height="1330" alt="Image" src="<img width="1002" height="557" alt="image" src="https://github.com/user-attachments/assets/cc9a54c0-1be6-4f3b-9c41-bb228a6245bc" />
+<img width="1002" height="557" alt="image" src="https://github.com/user-attachments/assets/cc9a54c0-1be6-4f3b-9c41-bb228a6245bc" />
 <img width="6452" height="3900" alt="news_architecture" src="https://github.com/user-attachments/assets/658e76bb-80d9-4451-9c3d-c3d64b5d5b39" />
 
 
