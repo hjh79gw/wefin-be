@@ -38,8 +38,8 @@ public class SecurityConfig {
                         .requestMatchers("/ws/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/chat/global/messages").permitAll()
                         .requestMatchers("/api/news/recommended/**").authenticated()
-                        .requestMatchers("/api/admin/accounts", "/api/admin/accounts/**").authenticated()
-                        .requestMatchers("/api/admin", "/api/admin/**").permitAll()
+                        // 관리자 API는 전부 로그인 필요. 관리자 여부는 AdminAuthorizationFilter가 확인한다
+                        .requestMatchers("/api/admin", "/api/admin/**").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/news/**", "/api/market/**",
                             "/api/market-trends/overview",
                             "/api/stocks/**", "/api/ranking/**").permitAll()
