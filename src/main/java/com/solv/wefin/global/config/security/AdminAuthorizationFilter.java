@@ -16,6 +16,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.util.UrlPathHelper;
 
 import java.io.IOException;
 import java.util.UUID;
@@ -24,7 +25,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class AdminAuthorizationFilter extends OncePerRequestFilter {
 
-    private static final String ADMIN_ACCOUNTS_PATH_PREFIX = "/api/admin/accounts";
+    private static final String ADMIN_PATH_PREFIX = "/api/admin";
 
     private final ObjectProvider<AdminAuthorizationService> adminAuthorizationServiceProvider;
     private final ObjectMapper objectMapper;
@@ -42,7 +43,9 @@ public class AdminAuthorizationFilter extends OncePerRequestFilter {
 
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication == null || !(authentication.getPrincipal() instanceof UUID userId)) {
-            writeError(response, ErrorCode.AUTH_UNAUTHORIZED);
+            // 토큰이 만료·위조된 경우 다른 경로(JwtAuthenticationEntryPoint)와 같은 오류 코드를 돌려준다
+            boolean invalidToken = "INVALID_TOKEN".equals(request.getAttribute("authException"));
+            writeError(response, invalidToken ? ErrorCode.AUTH_INVALID_TOKEN : ErrorCode.AUTH_UNAUTHORIZED);
             return;
         }
 
@@ -64,9 +67,10 @@ public class AdminAuthorizationFilter extends OncePerRequestFilter {
     }
 
     private boolean isAdminPath(HttpServletRequest request) {
-        String path = request.getRequestURI();
-        return path.equals(ADMIN_ACCOUNTS_PATH_PREFIX)
-                || path.startsWith(ADMIN_ACCOUNTS_PATH_PREFIX + "/");
+        // 디코딩한 경로로 비교한다. getRequestURI()는 %61dmin 같은 인코딩을 그대로 돌려줘 검사를 비켜 갈 수 있다
+        String path = UrlPathHelper.defaultInstance.getPathWithinApplication(request);
+        return path.equals(ADMIN_PATH_PREFIX)
+                || path.startsWith(ADMIN_PATH_PREFIX + "/");
     }
 
     private void writeError(HttpServletResponse response, ErrorCode errorCode) throws IOException {
