@@ -27,7 +27,6 @@ services:
     # Spring은 종료할 때 처리 중인 요청을 최대 30초 기다린다(graceful shutdown). docker 기본 10초면 중간에 강제 종료되므로 늘린다
     stop_grace_period: 40s
     logging:
-      driver: json-file
+      driver: journald
       options:
-        max-size: "10m"
-        max-file: "3"
+        tag: "docker/{{.Name}}"
