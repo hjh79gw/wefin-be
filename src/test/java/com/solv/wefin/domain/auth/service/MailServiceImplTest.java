@@ -15,8 +15,10 @@ import static org.mockito.Mockito.*;
 
 class MailServiceImplTest {
 
+    private static final String FROM = "sender@example.com";
+
     private final JavaMailSender mailSender = mock(JavaMailSender.class);
-    private final MailServiceImpl mailService = new MailServiceImpl(mailSender);
+    private final MailServiceImpl mailService = new MailServiceImpl(mailSender, FROM);
 
     @Test
     @DisplayName("인증코드 메일을 정상적으로 발송한다")
@@ -35,6 +37,7 @@ class MailServiceImplTest {
         verify(mailSender).send(captor.capture());
 
         SimpleMailMessage message = captor.getValue();
+        assertThat(message.getFrom()).isEqualTo(FROM);
         assertThat(message.getTo()).containsExactly(to);
         assertThat(message.getSubject()).isEqualTo("[wefin] 이메일 인증코드 안내");
         assertThat(message.getText())

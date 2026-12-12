@@ -2,8 +2,8 @@ package com.solv.wefin.domain.auth.service;
 
 import com.solv.wefin.global.error.BusinessException;
 import com.solv.wefin.global.error.ErrorCode;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.mail.MailException;
 import org.springframework.mail.SimpleMailMessage;
@@ -12,16 +12,25 @@ import org.springframework.stereotype.Service;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 @ConditionalOnProperty(name = "spring.mail.host")
 public class MailServiceImpl implements MailService {
 
     private final JavaMailSender mailSender;
+    private final String from;
+
+    public MailServiceImpl(JavaMailSender mailSender,
+                           @Value("${spring.mail.username}") String from) {
+        this.mailSender = mailSender;
+        this.from = from;
+    }
 
     @Override
     public void sendVerificationCode(String to, String code) {
         try {
             SimpleMailMessage message = new SimpleMailMessage();
+            // From을 지정하지 않으면 JavaMail이 "사용자@호스트 이름"으로 주소를 만들려 한다.
+            // 호스트 이름이 조회되지 않는 환경(network_mode: host 컨테이너)에서는 발송 전에 실패한다.
+            message.setFrom(from);
             message.setTo(to);
             message.setSubject("[wefin] 이메일 인증코드 안내");
             message.setText(buildVerificationContent(code));
